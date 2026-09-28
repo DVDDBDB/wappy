@@ -7,6 +7,7 @@ load_dotenv(ROOT_DIR / ".env")
 
 import logging
 import os
+import re
 
 from fastapi import APIRouter, FastAPI
 from starlette.middleware.cors import CORSMiddleware
@@ -27,6 +28,25 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+class _RedactSecretsFilter(logging.Filter):
+    """Redact Meta secrets that could appear in access log query strings."""
+    _pat = re.compile(r"(hub\.verify_token=)[^&\s\"']+", re.IGNORECASE)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+            if "hub.verify_token=" in msg:
+                record.args = ()
+                record.msg = self._pat.sub(r"\1<redacted>", msg)
+        except Exception:
+            pass
+        return True
+
+
+for _name in ("uvicorn.access", "uvicorn.error", "uvicorn", "fastapi"):
+    logging.getLogger(_name).addFilter(_RedactSecretsFilter())
 
 app = FastAPI(
     title="WhatsApp Marketing MVP",
